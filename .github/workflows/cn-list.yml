@@ -1,0 +1,51 @@
+name: Update CN address-list data
+
+on:
+  schedule:
+    - cron: "23 20 * * 0"   # Sunday 20:23 UTC = Monday 04:23 CST
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/gen_cn_rsc.py"
+      - ".github/workflows/cn-list.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cn-list-data
+  cancel-in-progress: false
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout data branch
+        uses: actions/checkout@v4
+        with:
+          ref: cn-list-data
+
+      - name: Fetch generator from main
+        run: |
+          git fetch --depth=1 origin main
+          git show origin/main:tools/gen_cn_rsc.py > /tmp/gen_cn_rsc.py
+
+      - name: Generate cn-list.rsc
+        run: |
+          set -euo pipefail
+          python3 /tmp/gen_cn_rsc.py > /tmp/cn-list.rsc
+          head -3 /tmp/cn-list.rsc
+          wc -lc /tmp/cn-list.rsc
+
+      - name: Commit & push if changed
+        run: |
+          set -euo pipefail
+          cp /tmp/cn-list.rsc cn-list.rsc
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- cn-list.rsc; then
+            echo "no change"; exit 0
+          fi
+          git add cn-list.rsc
+          git commit -m "data: update cn-list.rsc ($(date -u +%Y-%m-%dT%H:%MZ))"
+          git push origin HEAD:cn-list-data
