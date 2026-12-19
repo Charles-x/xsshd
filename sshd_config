@@ -1,0 +1,56 @@
+# xsshd sshd_config — Alpine OpenSSH (>= 10.x)
+# 管理约定见仓库 README.md：root 允许登录但只接受公钥；口令 / 键盘交互 / empty password 全关。
+
+Port 22
+AddressFamily any
+ListenAddress 0.0.0.0
+ListenAddress ::
+
+# 主机密钥：镜像不带，由 entrypoint 首次启动时 ssh-keygen -A 生成（每容器唯一）
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_rsa_key
+
+# ---- 认证：root 公钥登录 ----
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+AuthenticationMethods publickey
+PasswordAuthentication no
+PermitEmptyPasswords no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+AllowUsers root
+MaxAuthTries 3
+
+# ---- 转发 / 隧道（本镜像的用途）----
+AllowAgentForwarding yes
+AllowTcpForwarding yes
+AllowStreamLocalForwarding yes
+GatewayPorts yes
+PermitTunnel yes
+PermitOpen any
+PermitListen any
+X11Forwarding no
+
+# ---- 连接限制 + 内建 IP 封禁（OpenSSH 9.8+ PerSourcePenalties）----
+# 无效用户/认证失败 30s 起罚，反复触发累加，单地址最长封 4h；阈值 15s。
+LoginGraceTime 20
+MaxStartups 10:30:100
+MaxSessions 10
+PerSourceMaxStartups 2
+PerSourceNetBlockSize 32:128
+PerSourcePenalties invaliduser:30s authfail:30s noauth:10s grace-exceeded:60s crash:2m max:4h min:15s
+# 本机回环不参与惩罚（healthcheck 的 ssh-keyscan / 本地自检）
+PerSourcePenaltyExemptList 127.0.0.1/32,::1/128
+
+# ---- 会话保活 ----
+ClientAliveInterval 30
+ClientAliveCountMax 3
+TCPKeepAlive yes
+
+# ---- 日志：-e 输出到 stderr → docker logs；VERBOSE 会记录失败公钥指纹 ----
+LogLevel VERBOSE
+SyslogFacility AUTH
+PrintMotd no
+PidFile /run/sshd.pid
